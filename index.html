@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Absensi - TIGA CAHAYA uPVC</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-white min-h-screen p-4 font-sans">
+  <div class="max-w-md mx-auto space-y-4">
+    
+    <!-- Header -->
+    <div class="bg-gradient-to-r from-blue-900 to-indigo-900 p-5 rounded-2xl border border-blue-700 text-center shadow-lg">
+      <h1 class="font-extrabold text-white text-lg tracking-wide">🏢 TIGA CAHAYA uPVC</h1>
+      <p class="text-[11px] text-blue-200 mt-0.5">Sistem Absensi & Pengajuan Bon Karyawan</p>
+    </div>
+
+    <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700 space-y-4 shadow-xl">
+      <!-- Pilih Nama -->
+      <div>
+        <label class="text-xs text-slate-400 block mb-1">Pilih Nama Anda:</label>
+        <select id="empSelect" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs font-bold text-indigo-300 focus:outline-none"></select>
+      </div>
+
+      <!-- PIN -->
+      <div>
+        <label class="text-xs text-slate-400 block mb-1">Masukkan PIN 4 Digit:</label>
+        <input type="password" id="empPin" maxlength="4" placeholder="••••" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-center text-lg font-mono tracking-widest text-white focus:outline-none">
+      </div>
+
+      <!-- Kamera Selfie -->
+      <div class="space-y-2">
+        <div class="bg-slate-950 aspect-video rounded-xl overflow-hidden border border-slate-700 flex items-center justify-center">
+          <video id="webcam" autoplay playsinline class="w-full h-full object-cover hidden"></video>
+          <canvas id="canvas" class="hidden"></canvas>
+          <span id="camLabel" class="text-xs text-slate-500">Kamera Belum Aktif</span>
+        </div>
+        <button onclick="startCam()" class="w-full py-2.5 bg-indigo-900/50 hover:bg-indigo-800/50 text-indigo-300 border border-indigo-500/30 text-xs font-bold rounded-xl transition">📷 Buka Kamera Selfie</button>
+      </div>
+
+      <!-- GPS -->
+      <div>
+        <button onclick="getGPS()" class="w-full py-2.5 bg-emerald-900/40 hover:bg-emerald-800/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold rounded-xl transition">📍 Ambil Lokasi GPS HP</button>
+        <p id="gpsText" class="text-[11px] text-center text-amber-400 font-mono mt-1">GPS: Belum Aktif</p>
+      </div>
+
+      <!-- Input Pengajuan Bon (Optional) -->
+      <div class="bg-slate-900 p-3 rounded-xl border border-amber-500/30 space-y-2">
+        <span class="text-[11px] font-bold text-amber-400 block">💸 Form Pengajuan Bon (Opsional):</span>
+        <input type="number" id="bonAmount" placeholder="Nominal Bon (Rp)" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none">
+        <input type="text" id="bonReason" placeholder="Alasan / Keterangan Bon" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none">
+      </div>
+
+      <!-- Tombol Absen -->
+      <div class="grid grid-cols-2 gap-3 pt-2">
+        <button onclick="submitAbsen('masuk')" class="bg-emerald-600 hover:bg-emerald-500 font-bold py-3.5 rounded-xl text-xs shadow-lg transition">🟢 Check-In</button>
+        <button onclick="submitAbsen('pulang')" class="bg-rose-600 hover:bg-rose-500 font-bold py-3.5 rounded-xl text-xs shadow-lg transition">🔴 Check-Out</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const firebaseConfig = { projectId: "demo-absensi-v1", authDomain: "demo-absensi-v1.firebaseapp.com" };
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const KEY = "SISTEM_ABSENSI_TIGA_CAHAYA_UPVC";
+
+    let employees = [];
+    let attendance = {};
+    let gps = null;
+
+    onSnapshot(doc(db, "absensi_data", KEY + "_EMP"), (snap) => {
+      if (snap.exists()) {
+        employees = snap.data().list || [];
+        const select = document.getElementById('empSelect');
+        select.innerHTML = employees.length > 0 
+          ? employees.map(e => `<option value="${e.id}">${e.name}</option>`).join('')
+          : `<option value="">Belum Ada Karyawan Terdaftar</option>`;
+      }
+    });
+
+    onSnapshot(doc(db, "absensi_data", KEY + "_ATT"), (snap) => {
+      if (snap.exists()) attendance = snap.data().records || {};
+    });
+
+    window.startCam = async function() {
+      try {
+        const vid = document.getElementById('webcam');
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        vid.srcObject = stream;
+        vid.classList.remove('hidden');
+        document.getElementById('camLabel').classList.add('hidden');
+      } catch (e) {
+        alert("Gagal Buka Kamera. Berikan izin akses kamera di browser HP Anda!");
+      }
+    }
+
+    window.getGPS = function() {
+      navigator.geolocation.getCurrentPosition(p => {
+        gps = { lat: p.coords.latitude, lon: p.coords.longitude };
+        document.getElementById('gpsText').innerText = `GPS OK: ${gps.lat.toFixed(4)}, ${gps.lon.toFixed(4)}`;
+      }, () => alert('Aktifkan Lokasi/GPS HP Anda!'), { enableHighAccuracy: true });
+    }
+
+    window.submitAbsen = async function(type) {
+      const empId = parseInt(document.getElementById('empSelect').value);
+      const pin = document.getElementById('empPin').value.trim();
+      const bonAmount = parseInt(document.getElementById('bonAmount').value) || 0;
+      const bonReason = document.getElementById('bonReason').value.trim();
+
+      if (!empId) return alert('Pilih Nama!');
+      const emp = employees.find(e => e.id === empId);
+
+      if (!emp || emp.pin !== pin) return alert('PIN Rahasia Salah!');
+
+      const today = new Date().toISOString().split('T')[0];
+      const time = new Date().toTimeString().substring(0, 5);
+      const key = `${today}_${empId}`;
+
+      let rec = attendance[key] || { empId, name: emp.name, date: today, inTime: null, outTime: null, photo: null, bon: 0, bonNote: '' };
+
+      // Input Bon jika diisi karyawan
+      if (bonAmount > 0) {
+        rec.bon = (rec.bon || 0) + bonAmount;
+        rec.bonNote = bonReason ? `${rec.bonNote} [Karyawan]: ${bonReason}` : rec.bonNote;
+      }
+
+      if (type === 'masuk') {
+        rec.inTime = time;
+        alert("Berhasil Check-In! Selamat Bekerja di TIGA CAHAYA uPVC.");
+      } else {
+        if (!gps) return alert('Wajib tekan tombol "Ambil Lokasi GPS HP" dulu!');
+        const vid = document.getElementById('webcam');
+        if (vid.classList.contains('hidden')) return alert('Wajib Buka Kamera Selfie dulu!');
+        
+        const cvs = document.getElementById('canvas');
+        cvs.width = 320; cvs.height = 240;
+        cvs.getContext('2d').drawImage(vid, 0, 0, 320, 240);
+        
+        rec.outTime = time;
+        rec.photo = cvs.toDataURL('image/jpeg', 0.5);
+        alert(`Berhasil Check-Out jam ${time}`);
+      }
+
+      attendance[key] = rec;
+      await setDoc(doc(db, "absensi_data", KEY + "_ATT"), { records: attendance });
+      
+      document.getElementById('empPin').value = '';
+      document.getElementById('bonAmount').value = '';
+      document.getElementById('bonReason').value = '';
+    }
+  </script>
+</body>
+</html>
